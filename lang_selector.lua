@@ -22,7 +22,7 @@ local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local SAVE_FILE = "COMBOWICK_Language.json" -- one choice for every game
-local AUTOLOAD_SECONDS = 3
+local AUTOLOAD_SECONDS = 5
 -- touch without a mouse = phone/tablet (some Android phones report a keyboard, so don't rely on KeyboardEnabled)
 local MOBILE = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
 local FONT = Enum.Font.Code -- same as the COMBO_WICK hub (Obsidian)
@@ -304,6 +304,8 @@ function LanguageSelector:loadScript(lang)
     if not url then return end
     _G["SelectedLanguage_" .. tostring(self.SCRIPT_ID)] = lang
     _G["LanguagePreference_" .. tostring(self.SCRIPT_ID)] = lang
+    self.pickNo = (self.pickNo or 0) + 1
+    local myPick = self.pickNo
     task.spawn(function()
         -- download (one retry), then compile, then run — a failure shows "couldn't load · retry" instead of nothing
         local src
@@ -312,18 +314,44 @@ function LanguageSelector:loadScript(lang)
             if ok and type(res) == "string" and #res > 0 then src = res; break end
             if attempt == 1 then task.wait(1.5) end
         end
+        if self.pickNo ~= myPick then return end
+        if not src and self.gui and self.gui.Name == "CW_LanguageSelector" then return end
         if not src then warn("[COMBO_WICK] couldn't download the " .. lang .. " script"); self:forgetLanguage(lang); self:showLoadError(lang); return end
         local fn, cerr = loadstring(src)
         if not fn then warn("[COMBO_WICK] " .. lang .. " script didn't compile: " .. tostring(cerr)); self:forgetLanguage(lang); self:showLoadError(lang); return end
+        local t0 = os.clock()
+        while self.starting and self.loadedLanguage ~= lang and os.clock() - t0 < 20 do task.wait(0.1) end
+        -- the first language has only just started its script: its window is still on the way, close that one too
+        if self.loadedLanguage and self.loadedLanguage ~= lang and os.clock() - (self.startedAt or 0) < 12 then
+            local t1 = os.clock()
+            while self.pickNo == myPick and os.clock() - t1 < 8 do
+                local ok, L = pcall(function() return getgenv().Library end)
+                if ok and type(L) == "table" and L.Window then task.wait(0.5) break end
+                task.wait(0.1)
+            end
+        end
+        if self.pickNo ~= myPick then return end
         -- switching language: close the menu the previous language opened (scripts expose getgenv().Library)
         if self.loadedLanguage and self.loadedLanguage ~= lang then
             pcall(function()
                 local L = getgenv and getgenv().Library
                 if type(L) == "table" and type(L.Unload) == "function" then L:Unload() end
             end)
+            -- a free session goes on in the new language
+            if _G.COMBOWICK_ACTIVE then
+                _G.__CW_FREEGEN = (_G.__CW_FREEGEN or 0) + 1
+                _G.COMBOWICK_ACTIVE = nil
+                pcall(function() _G.__CW_M._keyPromptGui:Destroy() end)
+                _G.COMBOWICK_KEYPROMPT = nil
+            end
+            _G.__CW_STARTING = nil
         end
         self.loadedLanguage = lang
+        self.starting = true
+        task.delay(20, function() if self.pickNo == myPick then self.starting = false end end)
         local ok, err = pcall(fn)
+        self.starting = false
+        self.startedAt = os.clock()
         if not ok then warn("[COMBO_WICK] " .. lang .. " script error: " .. tostring(err)) end
     end)
 end
@@ -373,7 +401,9 @@ function LanguageSelector:Init(scripts)
     local prev
     pcall(function() prev = getgenv and getgenv().__CW_LANG_SEL end)
     local nested = type(prev) == "table" and prev ~= self and prev.loadedLanguage ~= nil and prev.SCRIPT_ID ~= self.SCRIPT_ID
-    pcall(function() if prev then prev:cleanup() end end)
+    local choosing = type(prev) == "table" and prev ~= self and prev.gui ~= nil and prev.gui.Name == "CW_LanguageSelector" and nested
+    self.quiet = choosing
+    pcall(function() if prev and not choosing then prev:cleanup() end end)
     pcall(function() if getgenv then getgenv().__CW_LANG_SEL = self end end)
     local save = self:readSave()
     if save then self.remember = save.remember ~= false end
@@ -398,7 +428,7 @@ function LanguageSelector:quickLoad(lang, missing)
     local gen = self.alive
     self:loadScript(lang)
     task.delay(1.5, function()
-        if self.alive ~= gen then return end
+        if self.alive ~= gen or self.quiet then return end
         if missing then self:showFallbackToast(missing, lang) else self:showChangeToast(lang) end
     end)
 end
@@ -498,11 +528,11 @@ function LanguageSelector:showAutoLoad(lang)
     local decided = false
     local gen = self.alive -- re-executing IQ (or opening the picker) bumps this → the countdown below never fires a 2nd load
     onTap(b, function() if decided or self.alive ~= gen then return end; decided = true; click(); self:CreateGUI() end)
+    self:loadScript(lang)
     task.delay(AUTOLOAD_SECONDS, function()
         if decided or self.alive ~= gen then return end
         decided = true
         self:cleanup()
-        self:loadScript(lang)
     end)
 end
 
