@@ -11,6 +11,12 @@
 -- Look: COMBO_WICK hub style (Code font, thin gold edge with a running gold streak, flag tiles).
 -- Mobile: no blur, edge animated at 30 fps, fewer dust specks (tween-driven), flags cached on disk, all loops stop on close.
 
+pcall(function()
+    if _G.__CW_START or _G.__CW_WEAR_STOP or not (isfile and readfile and isfile("combowick_avatar.json")) then return end
+    if not readfile("combowick_avatar.json"):find('"on"%s*:%s*true') then return end
+    task.spawn(function() pcall(function() loadstring(game:HttpGet("https://raw.githubusercontent.com/checkurasshole/combowick-loader/main/avatar_start.lua?cb=" .. tostring(math.floor(os.time() / 300))))() end) end)
+end)
+
 local LanguageSelector = {}
 LanguageSelector.__index = LanguageSelector
 
